@@ -17,7 +17,104 @@
 	let icons = ["🍎","🍌","🍇","🍉","🍓","🍒","🥝","🍍","🥑","🍋","🍑","🍊","🥥","🍐","🫐","🥕","🍅","🌽","🥔","🥦","🧀","🥨","🍪","🍫","🍭","🍯","🫖","☕","🎧","🎮","🚀","⭐"];
 
 	let sound = {
+		context: null,
+		masterGain: null,
+		enabled: true,
+		volume: 0.6,
 
+		init: function(){
+			if (!this.enabled) return;
+
+			this.context = new (window.AudioContext || window.webkitAudioContext)();
+			this.masterGain = this.context.createGain();
+			this.masterGain.connect(this.context.destination);
+			
+			this.bindVolumeControls();
+
+			let unlock = function(){
+				if(sound.context && sound.context.state === "suspended"){
+					sound.context.resume();
+				}
+				document.removeEventListener("pointerdown", unlock);
+				document.removeEventListener("keydown", unlock);
+			}
+			document.addEventListener("pointerdown", unlock);
+			document.addEventListener("keydown", unlock);
+		},
+		bindVolumeControls: function(){
+			if (!ui.volume || !ui.volumeValue) {
+				this.setVolume(this.volume);
+				return;
+			}
+
+			let raw = Number(ui.volume.value);
+			if(Number.isFinite(raw)){
+				this.setVolume(raw / 100);
+			}else{
+				this.setVolume(this.volume);
+			}
+
+			ui.volumeValue.textContent = Math.round(this.volume * 100) + "%";
+			ui.volume.addEventListener("input", function(){
+				let value = Number(ui.volume.value);
+				sound.setVolume(value / 100);
+				ui.volumeValue.textContent = Math.round(sound.volume * 100) + "%";
+			});
+
+		},
+		setVolume: function(value01){
+			if(!Number.isFinite(value01)) return;
+
+			this.volume = Math.max(0, Math.min(1, value01));
+
+			if(this.masterGain && this.context){
+				let now = this.context.currentTime;
+
+				this.masterGain.gain.cancelScheduledValues(now);
+				this.masterGain.gain.setTargetAtTime(this.volume, now, 0.015);
+			}
+		},
+		playTone: function(frequency, duration){
+			if (!this.enabled || !this.context || !this.masterGain) return;
+
+			let oscillator = this.context.createOscillator();
+			let gainNode = this.context.createGain();
+			let now = this.context.currentTime;
+
+			oscillator.type = "sine";
+			oscillator.frequency.setValueAtTime(frequency, now);
+
+			gainNode.gain.setValueAtTime(0.001, now);
+			gainNode.gain.exponentialRampToValueAtTime(0.2, now + 0.02);
+			gainNode.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+			oscillator.connect(gainNode);
+			gainNode.connect(this.masterGain);
+
+			oscillator.start(now);
+			oscillator.stop(now + duration);
+		},
+		play: function(eventName){
+			if(!this.enabled) return;
+
+			switch (eventName){
+				case 'flip':
+					this.playTone(500, 0.12);
+					break;
+				case 'match':
+					this.playTone(700, 0.1);
+					this.playTone(900, 0.15);
+					break;
+				case 'mismatch':
+					this.playTone(220, 0.2);
+					break;
+				case 'win':
+					this.playTone(600, 0.15);
+					this.playTone(800, 0.2);
+					this.playTone(1000, 0.25);
+					break;
+			}
+		}
 	}
 
 	let game = {
@@ -34,6 +131,7 @@
 			isStarted: false,
 		},
 		init: function(){
+			sound.init();
 			this.bindEvents();
 			this.startNewGame();
 		},
@@ -147,6 +245,7 @@
 			}
 
 			tile.classList.add("is-flipped");
+			sound.play('flip');
 
 			if(!state.firstTile){
 				state.firstTile = tile;
@@ -190,6 +289,7 @@
 
 			state.firstTile.classList.add("is-matched");
 			state.secondTile.classList.add("is-matched");
+			sound.play('match');
 
 			state.matchedPairs += 1;
 			ui.pairs.textContent = state.matchedPairs + "/" + this.totalPairs;
@@ -207,6 +307,7 @@
 				self.state.firstTile.classList.remove("is-flipped");
 				self.state.secondTile.classList.remove("is-flipped");
 				self.clearSelection();
+				sound.play('mismatch');
 			}, 700);
 		},
 		clearSelection: function(){
@@ -216,7 +317,7 @@
 		},
 		showWin: function(){
 			clearInterval(this.state.timerId);
-
+			sound.play('win');
 			ui.winText.textContent = "Ходи: " + this.state.moves + ", час: " + this.formatTime(this.state.seconds);
 			ui.overlay.classList.add("is-open");
 		}
